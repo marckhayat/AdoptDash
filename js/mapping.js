@@ -84,6 +84,8 @@ var UC_TYPE_MAP = (function () {
 
 // Lookup: use case name → criteria image path (relative to app root)
 var UC_CRITERIA_MAP = {
+  "Cisco IQ":                                               "criteria/cisco_iq.jpg",
+  "EA Activation":                                          "criteria/EA_activate.jpg",
   "Campus Network Automation":                              "criteria/Campus Network Automation.jpg",
   "Campus Network Observability and Insights":             "criteria/Campus Network Observability and Insights.jpg",
   "Campus Network Programmability and Integrations":       "criteria/Campus Network Programmability and Integration.jpg",
@@ -117,3 +119,25 @@ var UC_CRITERIA_MAP = {
   "Webex Contact Center":                                  "criteria/Webex Contact Center.jpg"
 };
 
+// -- Cisco IQ / EA Activation use cases ------------------------------------------------------------
+// Rows matching one of these rules get special handling: Potential Incentives come from the
+// "Max Estimated Incentives Amount" column (Stage = Eligible), and Earned / Missed
+// Incentives stay at 0. To add another such use case, add a rule here.
+function _ucNorm(x) {
+  return String(x === null || x === undefined ? "" : x).replace(/\u00A0/g, " ").replace(/\s+/g, " ").trim().toUpperCase();
+}
+var IQ_EA_USE_CASE_RULES = [
+  { label: "Cisco IQ",      match: function (track, subTrack) { return track === "CISCO IQ" || subTrack === "CISCO IQ"; } },
+  { label: "EA Activation", match: function (track, subTrack) { return subTrack === "EA ACTIVATION"; } }
+];
+// Accepts anything with "Track" and "Sub-Track" (a data row, or a { Track, "Sub-Track" } pair).
+// Returns the rule label ("Cisco IQ" / "EA Activation"), or null for a regular use case.
+function getIqEaUseCaseLabel(row) {
+  if (!row) return null;
+  var track = _ucNorm(row["Track"]);
+  var subTrack = _ucNorm(row["Sub-Track"]);
+  for (var i = 0; i < IQ_EA_USE_CASE_RULES.length; i++) {
+    if (IQ_EA_USE_CASE_RULES[i].match(track, subTrack)) return IQ_EA_USE_CASE_RULES[i].label;
+  }
+  return null;
+}

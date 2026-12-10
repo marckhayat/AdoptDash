@@ -188,7 +188,7 @@
   white-space: nowrap;
 }
 .stage-Purchase, .stage-Onboard    { background: #FFE6E6; color: #c0392b; }
-.stage-Implement, .stage-Use       { background: #FFF4CE; color: #9a6200; }
+.stage-Integrate, .stage-Implement, .stage-Use       { background: #FFF4CE; color: #9a6200; }
 .stage-Engage, .stage-Adopt,
 .stage-Completed                   { background: #DFF6DD; color: #107C10; }
 

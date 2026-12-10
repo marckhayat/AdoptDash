@@ -17,10 +17,15 @@ var APP_FILTER_STATE = { details: null, lifecycle: null, cpiAdopt: null, custome
 var APP_IS_DISTI = false;
 var APP_MULTI_SESSIONS = null; // { sessions: [...], fileMeta: {...} }
 var APP_EXCL_ACTIVE = false;   // when true, excluded deals are removed from overview/pvi/insights calculations
+// Insights tag filter: only records carrying these tags (ANY or ALL) are charted in Insights
+var APP_INSIGHTS_TAGS = { tags: [], mode: "ANY" };
 var APP_GEO_FILTER = "";       // BE GEO ID filter — applies to all tabs
-var APP_VERSION = "v6.18.2";
+var APP_VERSION = "v7.0_IQ/EA";
 // Use the browser's preferred language for date formatting (respects user's browser locale setting)
 var APP_LOCALE = navigator.language || undefined;
+// Date format preference (gear menu): "" = browser default, "dmy", "mdy" or "iso"
+var APP_DATE_FORMAT = "";
+var DATE_FORMAT_LOCALES = { dmy: "en-GB", mdy: "en-US", iso: "sv-SE" };
 // Holds a FileSystemFileHandle from showOpenFilePicker() to be persisted after load
 var PENDING_FILE_HANDLE = null;
 document.addEventListener("DOMContentLoaded", function () {
@@ -109,6 +114,7 @@ document.addEventListener("DOMContentLoaded", init);
 
 function init() {
   initThemePreference();
+  initDateFormatPreference();
 
   // Check IndexedDB for cached datasets and render resume cards if found
   IDB.loadAllMeta().then(function (entries) {
@@ -146,6 +152,56 @@ function initThemePreference() {
   });
 
   updateChartTheme(toggle.checked ? "dark" : "light");
+}
+
+function applyDateFormat(pref) {
+  APP_DATE_FORMAT = DATE_FORMAT_LOCALES[pref] ? pref : "";
+  APP_LOCALE = DATE_FORMAT_LOCALES[APP_DATE_FORMAT] || navigator.language || undefined;
+  window.APP_LOCALE = APP_LOCALE;
+}
+
+// Short label for the loaded file's date, shown in the tab bar
+function getFileDateLabel() {
+  var d = APP_FILE_META && (APP_FILE_META.lastModified || APP_FILE_META.cachedAt);
+  if (!d) return "";
+  // The ISO locale has no English month names, so use numeric parts for it
+  var opts = APP_DATE_FORMAT === "iso"
+    ? { year: "numeric", month: "2-digit", day: "2-digit" }
+    : { year: "numeric", month: "short", day: "numeric" };
+  return d.toLocaleDateString(APP_LOCALE, opts);
+}
+
+function initDateFormatPreference() {
+  var saved = "";
+  try { saved = localStorage.getItem("adoptdash-date-format") || ""; } catch (error) { /* ignore */ }
+  applyDateFormat(saved);
+
+  var select = document.getElementById("date-format-select");
+  if (!select) return;
+  select.value = APP_DATE_FORMAT;
+  select.addEventListener("change", function () {
+    applyDateFormat(select.value);
+    try { localStorage.setItem("adoptdash-date-format", APP_DATE_FORMAT); } catch (error) {
+      console.warn("[AdoptDash] Unable to save date format preference.", error);
+    }
+    refreshDatesInUi();
+  });
+}
+
+// Redraws whatever is on screen so dates pick up the new format immediately
+function refreshDatesInUi() {
+  var fileDateEl = document.getElementById("ovw-file-date");
+  if (fileDateEl) fileDateEl.textContent = getFileDateLabel();
+
+  if (APP_DATA) {
+    var activeTab = document.querySelector(".nav-link.active[data-bs-target]");
+    if (activeTab) renderActiveTab(activeTab.dataset.bsTarget);
+    return;
+  }
+  // Upload screen: redraw session tiles, unless the scope picker is open
+  var scopeCol = document.getElementById("scope-panel-col");
+  var pickerOpen = scopeCol && scopeCol.style.display !== "none";
+  if (!pickerOpen) IDB.loadAllMeta().then(function (en) { restoreUploadSection(en); });
 }
 
 function updateChartTheme(theme) {
@@ -615,6 +671,7 @@ function finishLoad(filename, rowCount, headerAutoDetected, idbType, loadedAt, f
 
   // Populate BE GEO ID global filter dropdown + partner/file date in tab bar slot
   APP_GEO_FILTER = "";
+  window.APP_INSIGHTS_TAGS = { tags: [], mode: "ANY" };
   (function() {
     var slot = document.getElementById("ovw-begeoid-tab-slot");
     if (!slot) return;
@@ -648,19 +705,13 @@ function finishLoad(filename, rowCount, headerAutoDetected, idbType, loadedAt, f
                      : partnerNames.slice(0, 3).join(", ") + (partnerNames.length > 3 ? " +" + (partnerNames.length - 3) + " more" : "");
 
     // Compute file date
-    var fileDateLabel = "";
-    if (APP_FILE_META && APP_FILE_META.lastModified) {
-      fileDateLabel = APP_FILE_META.lastModified.toLocaleDateString(APP_LOCALE, { year: "numeric", month: "short", day: "numeric" });
-    } else if (APP_FILE_META && APP_FILE_META.cachedAt) {
-      fileDateLabel = APP_FILE_META.cachedAt.toLocaleDateString(APP_LOCALE, { year: "numeric", month: "short", day: "numeric" });
-    }
-
+    var fileDateLabel = getFileDateLabel();
     var html = "";
     if (partnerLabel) {
       html += '<span id="ovw-partner-label" style="font-size:0.75rem;color:#495057;white-space:nowrap;max-width:220px;overflow:hidden;text-overflow:ellipsis" title="' + partnerLabel.replace(/"/g, "&quot;") + '">' + partnerLabel + '</span>';
     }
     if (fileDateLabel) {
-      html += '<span style="font-size:0.75rem;color:#9aa5b1;white-space:nowrap">' + fileDateLabel + '</span>';
+      html += '<span id="ovw-file-date" style="font-size:0.75rem;color:#9aa5b1;white-space:nowrap">' + fileDateLabel + '</span>';
     }
     if (beGeoIds.length > 0) {
       html += '<select id="ovw-begeoid-sel" class="form-select form-select-sm" style="width:auto;font-size:0.82rem;border-color:#0070d2;color:#0070d2;font-weight:600">' +
@@ -755,7 +806,7 @@ function restoreUploadSection(cachedEntries) {
     if (!iso) return "";
     var d = (iso instanceof Date) ? iso : new Date(iso);
     if (isNaN(d.getTime())) return "";
-    return d.toLocaleDateString(APP_LOCALE) + " " + d.toLocaleTimeString(APP_LOCALE, { hour: "2-digit", minute: "2-digit" });
+    return d.toLocaleDateString(APP_LOCALE) + " " + d.toLocaleTimeString(navigator.language || undefined, { hour: "2-digit", minute: "2-digit" });
   }
 
   function resumeCard(entry) {
@@ -1730,17 +1781,51 @@ function refreshCpiFromHandle(file, geoId, cacheOnly) {
   });
 }
 
-// Returns APP_DATA filtered by GEO selection and excluding records flagged by the user
-function getActiveData() {
+// Tags present on the given rows (via Deal WS-ID annotations), and which of the Insights-selected tags apply
+function getInsightsTagInfo(d) {
+  var present = {};
+  if (d && typeof ANNOTATIONS !== "undefined") {
+    d.forEach(function (r) {
+      var a = ANNOTATIONS.get(String(r["Deal WS-ID"] || ""));
+      if (a && a.tags) a.tags.forEach(function (t) { present[t] = true; });
+    });
+  }
+  var st = window.APP_INSIGHTS_TAGS || { tags: [], mode: "ANY" };
+  return {
+    names: Object.keys(present).sort(),
+    selected: (st.tags || []).filter(function (t) { return present[t]; }),
+    mode: st.mode === "ALL" ? "ALL" : "ANY"
+  };
+}
+
+function applyInsightsTagFilter(d) {
+  var info = getInsightsTagInfo(d);
+  if (info.selected.length === 0) return d;
+  return d.filter(function (r) {
+    var a = ANNOTATIONS.get(String(r["Deal WS-ID"] || ""));
+    var tags = (a && a.tags) || [];
+    return info.mode === "ALL"
+      ? info.selected.every(function (t) { return tags.indexOf(t) !== -1; })
+      : info.selected.some(function (t) { return tags.indexOf(t) !== -1; });
+  });
+}
+
+// Returns APP_DATA filtered by GEO selection and excluding records flagged by the user.
+// With { insights: true } it is also narrowed to the tags selected on the Insights tab.
+function getActiveData(opts) {
   if (!APP_DATA) return APP_DATA;
   var d = APP_DATA;
   if (APP_GEO_FILTER) d = d.filter(function (r) { return String(r["BE GEO ID"] || "") === APP_GEO_FILTER; });
-  if (!window.APP_EXCL_ACTIVE) return d;
-  var excludedIds = ANNOTATIONS.getExcludedWsIds();
-  if (excludedIds.length === 0) return d;
-  var idSet = {};
-  excludedIds.forEach(function (id) { idSet[id] = true; });
-  return d.filter(function (r) { return !idSet[String(r["Deal WS-ID"] || "")]; });
+  if (window.APP_EXCL_ACTIVE) {
+    var excludedIds = ANNOTATIONS.getExcludedWsIds();
+    if (excludedIds.length > 0) {
+      var idSet = {};
+      excludedIds.forEach(function (id) { idSet[id] = true; });
+      d = d.filter(function (r) { return !idSet[String(r["Deal WS-ID"] || "")]; });
+    }
+  }
+  if (opts && opts.insights) d = applyInsightsTagFilter(d);
+  return d;
 }
 
 function renderActiveTab(target) {
@@ -1748,7 +1833,7 @@ function renderActiveTab(target) {
     case "#tab-overview":  renderOverview(getActiveData());  break;
     case "#tab-details":   renderDetails(getActiveData());  break;
     case "#tab-pvi":       renderPVI(getActiveData());       break;
-    case "#tab-testing":   renderInsights(getActiveData());  break;
+    case "#tab-testing":   renderInsights(getActiveData({ insights: true }));  break;
   }
 }
 
@@ -1819,7 +1904,8 @@ function showDataNotifications(data) {
     { dateCol: "Stage Completion Date(onboard)", amtCol: "Estimated Incentive Amount(Onboard)" },
     { dateCol: "Stage Completion Date(Use)",     amtCol: "Estimated Incentive Amount(Use)"     },
     { dateCol: "Stage Completion Date(Engage)",  amtCol: "Estimated Incentive Amount(Engage)"  },
-    { dateCol: "Stage Completion Date(Adopt)",   amtCol: "Estimated Incentive Amount(Adopt)"   }
+    { dateCol: "Stage Completion Date(Adopt)",   amtCol: "Estimated Incentive Amount(Adopt)"   },
+    { dateCol: "Earned Date (IQ/EA)",             amtCol: "Earned Amount (IQ/EA)"                }
   ];
   var earnedLast14 = 0;
   data.forEach(function(r) {
@@ -1947,6 +2033,7 @@ function showDataNotifications(data) {
 function resetApp() {
   APP_FILE_META = null;
   APP_GEO_FILTER = "";
+  window.APP_INSIGHTS_TAGS = { tags: [], mode: "ANY" };
   // Do NOT clear APP_MULTI_SESSIONS here — user may be switching between sessions
   var sb = document.getElementById("status-bar");
   sb.classList.remove("d-flex");
@@ -2000,6 +2087,7 @@ window.resetApp        = resetApp;
 window.renderActiveTab = renderActiveTab;
 window.renderOverview  = renderOverview;
 window.getActiveData   = getActiveData;
+window.getInsightsTagInfo = getInsightsTagInfo;
 
 window._dismissedNotifs = {};
 window._currentSessionKey = null;

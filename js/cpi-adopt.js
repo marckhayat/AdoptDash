@@ -16,6 +16,11 @@ var _cpiChart8Mode = "earned"; // "optins" | "earned"
 var _cpiEarnPotFY = "all"; // FY filter for the combined Potential/Earned/Missed chart ("all" | fiscal year number)
 
 function renderCPIAdopt(data) {
+  // Max Incentive Deal Flag = Yes, or a Cisco IQ / EA Activation use case, which does not use that flag
+  function cpiMaxOk(r) {
+    return String(r["Maximum Incentive Deal Flag"] || "").trim().toUpperCase() === "YES" ||
+           (typeof getIqEaUseCaseLabel === "function" && !!getIqEaUseCaseLabel(r));
+  }
   var el = document.getElementById("tab-cpi-adopt");
   if (!el) return;
 
@@ -34,11 +39,11 @@ function renderCPIAdopt(data) {
     return (v * 100).toFixed(1) + "%";
   }
 
-  var PORTFOLIO_ORDER = ["Networking", "Security", "Cloud + AI Infrastructure", "Collaboration"];
+  var PORTFOLIO_ORDER = ["Cisco IQ", "Networking", "Security", "Cloud + AI Infrastructure", "Collaboration"];
 
   // Collect unique portfolios & offers
   var portfolioSet = new Set();
-  data.forEach(function (r) { if (norm(r["Maximum Incentive Deal Flag"]) === "YES" && r["Deal CPI Portfolio"]) portfolioSet.add(r["Deal CPI Portfolio"]); });
+  data.forEach(function (r) { if (cpiMaxOk(r) && r["Deal CPI Portfolio"]) portfolioSet.add(r["Deal CPI Portfolio"]); });
   var portfolios = Array.from(portfolioSet).sort(function (a, b) {
     var ai = PORTFOLIO_ORDER.indexOf(a), bi = PORTFOLIO_ORDER.indexOf(b);
     if (ai === -1 && bi === -1) return a.localeCompare(b);
@@ -50,7 +55,7 @@ function renderCPIAdopt(data) {
   var offersByPortfolio = {};
   portfolios.forEach(function (p) { offersByPortfolio[p] = new Set(); });
   data.forEach(function (r) {
-    if (norm(r["Maximum Incentive Deal Flag"]) === "YES" && r["Deal CPI Portfolio"] && r["Track"]) {
+    if (cpiMaxOk(r) && r["Deal CPI Portfolio"] && r["Track"]) {
       if (offersByPortfolio[r["Deal CPI Portfolio"]]) offersByPortfolio[r["Deal CPI Portfolio"]].add(r["Track"]);
     }
   });
@@ -79,7 +84,7 @@ function renderCPIAdopt(data) {
   html += '</div></div></div>';
 
   html += '<div class="col-12 col-lg-6">';
-  html += '<div class="card shadow-sm h-100"><div class="card-header fw-semibold d-flex justify-content-between align-items-center flex-wrap gap-2"><div class="d-flex align-items-center gap-2"><span>Incentives by Portfolio <i class="bi bi-info-circle text-muted ms-1" style="font-size:0.75rem;cursor:default" data-bs-toggle="tooltip" data-bs-placement="top" title="Potential: remaining incentives for opted-in Eligible deals (expiry date). Earned: total estimated earned incentives (stage completion date). Missed: total missed incentives per portfolio (stage completion date). Not opted-in: Revised Maximum Incentive Amount for not-opted-in deals (expiry date)."></i></span><div class="btn-group btn-group-sm" id="cpi-earnpot-fy-toggle" role="group"></div></div><span id="cpi-chart-earnpot-total" class="fw-normal text-muted"></span></div><div class="card-body">';
+  html += '<div class="card shadow-sm h-100"><div class="card-header fw-semibold d-flex justify-content-between align-items-center flex-wrap gap-2"><div class="d-flex align-items-center gap-2"><span>Incentives by Portfolio <i class="bi bi-info-circle text-muted ms-1" style="font-size:0.75rem;cursor:default" data-bs-toggle="tooltip" data-bs-placement="top" title="Potential: remaining incentives for opted-in Eligible deals (expiry date), excluding exceptions and accelerators. Earned: total estimated earned incentives (stage completion date). Missed: total missed incentives per portfolio (stage completion date). Not opted-in: Revised Maximum Incentive Amount for not-opted-in deals (expiry date)."></i></span><div class="btn-group btn-group-sm" id="cpi-earnpot-fy-toggle" role="group"></div></div><span id="cpi-chart-earnpot-total" class="fw-normal text-muted"></span></div><div class="card-body">';
   html += '<div class="chart-container" style="min-height:220px;height:220px"><canvas id="cpi-chart-earnpot"></canvas></div>';
   html += '</div></div></div>';
 
@@ -96,7 +101,7 @@ function renderCPIAdopt(data) {
   html += '<div class="card-body">';
   html += '<div class="row g-4">';
 
-  html += '<div class="col-12 col-lg-4">';
+  html += '<div class="col-12 col-md-6 col-xl-4">';
   html += '<div class="fw-semibold small mb-2 d-flex justify-content-between align-items-center">';
   html += '<span>Opt-in <i class="bi bi-info-circle text-muted" style="font-size:0.75rem;cursor:default" data-bs-toggle="tooltip" data-bs-placement="top" title="Number of opt-ins during the selected fiscal year."></i></span>';
   html += '<span id="cpi-chart3-total" class="text-muted fw-normal"></span>';
@@ -104,12 +109,12 @@ function renderCPIAdopt(data) {
   html += '<div class="chart-container" style="min-height:260px;height:260px"><canvas id="cpi-chart3"></canvas></div>';
   html += '</div>';
 
-  html += '<div class="col-12 col-lg-4">';
+  html += '<div class="col-12 col-md-6 col-xl-4">';
   html += '<div class="fw-semibold small mb-2">Use Case Progression <i class="bi bi-info-circle text-muted" style="font-size:0.75rem;cursor:default" data-bs-toggle="tooltip" data-bs-placement="top" title="Number of UCs that have progressed during the selected fiscal year. No double-count within a month."></i></div>';
   html += '<div class="chart-container" style="min-height:260px;height:260px"><canvas id="cpi-chart4"></canvas></div>';
   html += '</div>';
 
-  html += '<div class="col-12 col-lg-4">';
+  html += '<div class="col-12 col-md-6 col-xl-4">';
   html += '<div class="fw-semibold small mb-2 d-flex justify-content-between align-items-center">';
   html += '<span>Estimated Earned Incentives <i class="bi bi-info-circle text-muted" style="font-size:0.75rem;cursor:default" data-bs-toggle="tooltip" data-bs-placement="top" title="Amount of estimated earned incentives during the selected fiscal year."></i></span>';
   html += '<span id="cpi-chart5-total" class="text-muted fw-normal"></span>';
@@ -192,7 +197,8 @@ function renderCPIAdopt(data) {
     "Stage Completion Date(onboard)",
     "Stage Completion Date(Use)",
     "Stage Completion Date(Engage)",
-    "Stage Completion Date(Adopt)"
+    "Stage Completion Date(Adopt)",
+    "Earned Date (IQ/EA)"
   ];
   var fyYears = new Set();
   data.forEach(function (r) {
@@ -328,7 +334,7 @@ function renderCPIAdopt(data) {
       var _logEl = document.getElementById("cpi-log-toggle");
       if (_logEl) _logEl.checked = true;
     }
-    if (_cpiSaved.ucMode) {
+    if (_cpiSaved.ucMode && _cpiSaved.ucMode !== "claimed") {
       _cpiChart8Mode = _cpiSaved.ucMode;
       var _ucToggleEl = document.getElementById("cpi-uc-mode-toggle");
       if (_ucToggleEl) _ucToggleEl.querySelectorAll("button").forEach(function (b) { b.classList.toggle("active", b.dataset.ucmode === _cpiChart8Mode); });
@@ -353,7 +359,7 @@ function renderCPIAdopt(data) {
   function buildStatCharts(portfolioFilter, offerFilter) {
     // Filter: MaxFlag=Yes, apply portfolio+offer filters
     var subset = data.filter(function (r) {
-      if (norm(r["Maximum Incentive Deal Flag"]) !== "YES") return false;
+      if (!cpiMaxOk(r)) return false;
       if (portfolioFilter && r["Deal CPI Portfolio"] !== portfolioFilter) return false;
       if (offerFilter     && r["Track"] !== offerFilter)                   return false;
       return true;
@@ -373,7 +379,7 @@ function renderCPIAdopt(data) {
     var allOptedMax     = 0; // Revised Max for opted-in eligible+expired (for ratio)
 
     subset.forEach(function (r) {
-      var maxIncentive = parseFloat(r["Revised Maximum Incentive Amount"]) || 0;
+      var maxIncentive = parseFloat(r["Max Incentive Amount (shown)"]) || 0;
       var isEligible   = norm(r["Stage"]) === "ELIGIBLE";
       var isExpired    = norm(r["Stage"]) === "EXPIRED";
       var isOptedIn    = norm(r["Adopt Rebate Opt-In Status"]) === "OPTED IN";
@@ -571,7 +577,7 @@ function renderCPIAdopt(data) {
 
   function buildEarnPotChart(portfolioFilter, offerFilter) {
     var subset = data.filter(function (r) {
-      if (norm(r["Maximum Incentive Deal Flag"]) !== "YES") return false;
+      if (!cpiMaxOk(r)) return false;
       if (portfolioFilter && r["Deal CPI Portfolio"] !== portfolioFilter) return false;
       if (offerFilter     && r["Track"] !== offerFilter)                   return false;
       return true;
@@ -605,7 +611,8 @@ function renderCPIAdopt(data) {
       { flagField: "Stage Completion Flag(onboard)", dateField: "Stage Completion Date(onboard)", amtField: "Estimated Incentive Amount(Onboard)" },
       { flagField: "Stage Completion Flag(Use)",     dateField: "Stage Completion Date(Use)",     amtField: "Estimated Incentive Amount(Use)"     },
       { flagField: "Stage Completion Flag(Engage)",  dateField: "Stage Completion Date(Engage)",  amtField: "Estimated Incentive Amount(Engage)"  },
-      { flagField: "Stage Completion Flag(Adopt)",   dateField: "Stage Completion Date(Adopt)",   amtField: "Estimated Incentive Amount(Adopt)"   }
+      { flagField: "Stage Completion Flag(Adopt)",   dateField: "Stage Completion Date(Adopt)",   amtField: "Estimated Incentive Amount(Adopt)"   },
+      { flagField: "IQ/EA Earned Flag", dateField: "Earned Date (IQ/EA)", amtField: "Earned Amount (IQ/EA)" }
     ];
     var allEarnByPortfolio = {};
     var allEarnPortfolios = portfolioFilter ? [portfolioFilter] : portfolios;
@@ -651,7 +658,8 @@ function renderCPIAdopt(data) {
       { flagField: "Stage Completion Flag(onboard)", dateField: "Stage Completion Date(onboard)", amtField: "Estimated Incentive Amount(Onboard)" },
       { flagField: "Stage Completion Flag(Use)",     dateField: "Stage Completion Date(Use)",     amtField: "Estimated Incentive Amount(Use)"     },
       { flagField: "Stage Completion Flag(Engage)",  dateField: "Stage Completion Date(Engage)",  amtField: "Estimated Incentive Amount(Engage)"  },
-      { flagField: "Stage Completion Flag(Adopt)",   dateField: "Stage Completion Date(Adopt)",   amtField: "Estimated Incentive Amount(Adopt)"   }
+      { flagField: "Stage Completion Flag(Adopt)",   dateField: "Stage Completion Date(Adopt)",   amtField: "Estimated Incentive Amount(Adopt)"   },
+      { flagField: "IQ/EA Earned Flag", dateField: "Earned Date (IQ/EA)", amtField: "Earned Amount (IQ/EA)" }
     ];
     function _perStageMissedContribs(r) {
       // Returns [{ stageDate: Date, amount: number }] for this row's missed stages.
@@ -736,10 +744,10 @@ function renderCPIAdopt(data) {
       if (!_inFY(new Date(r["Deal Incentive Expiry Date"]))) return;
       var p = r["Deal CPI Portfolio"];
       if (!p || notOptedByPortfolio[p] === undefined) return;
-      notOptedByPortfolio[p] += parseFloat(r["Revised Maximum Incentive Amount"]) || 0;
+      notOptedByPortfolio[p] += parseFloat(r["Max Incentive Amount (shown)"]) || 0;
     });
 
-    // ── Combined Potential + Earned + Missed + Not opted-in by Portfolio (grouped horizontal bars)
+    // Combined Potential + Earned + Missed + Not opted-in by Portfolio (grouped horizontal bars)
     var earnPotPortfolios = Array.from(new Set(
       Object.keys(allEarnByPortfolio)
         .concat(Object.keys(potByPortfolio))
@@ -795,7 +803,8 @@ function renderCPIAdopt(data) {
             label: "Earned",
             data: earnPotPortfolios.map(function (p) { return allEarnByPortfolio[p] || 0; }),
             backgroundColor: "#107C10"
-          },
+          }
+        ].concat([
           {
             label: "Missed",
             data: earnPotPortfolios.map(function (p) { return missedByPortfolio[p] || 0; }),
@@ -806,7 +815,7 @@ function renderCPIAdopt(data) {
             data: earnPotPortfolios.map(function (p) { return notOptedByPortfolio[p] || 0; }),
             backgroundColor: "#8A8A8A"
           }
-        ]
+        ])
       },
       options: {
         indexAxis: "y",
@@ -839,7 +848,7 @@ function renderCPIAdopt(data) {
 
   function buildMonthlyCharts(portfolioFilter, offerFilter) {
     var subset = data.filter(function (r) {
-      if (norm(r["Maximum Incentive Deal Flag"]) !== "YES") return false;
+      if (!cpiMaxOk(r)) return false;
       if (portfolioFilter && r["Deal CPI Portfolio"] !== portfolioFilter) return false;
       if (offerFilter     && r["Track"] !== offerFilter)                   return false;
       return true;
@@ -870,7 +879,7 @@ function renderCPIAdopt(data) {
     trendPortfolios.forEach(function (p) { trendCounts[p] = new Array(12).fill(0); });
 
     data.forEach(function (r) {
-      if (norm(r["Maximum Incentive Deal Flag"]) !== "YES") return;
+      if (!cpiMaxOk(r)) return;
       if (offerFilter && r["Track"] !== offerFilter) return;
       var st = norm(r["Stage"]);
       if (st !== "ELIGIBLE" && st !== "EXPIRED") return;
@@ -951,7 +960,7 @@ function renderCPIAdopt(data) {
     trendPortfolios.forEach(function (p) { progCounts[p] = new Array(12).fill(0); });
 
     data.forEach(function (r) {
-      if (norm(r["Maximum Incentive Deal Flag"]) !== "YES") return;
+      if (!cpiMaxOk(r)) return;
       if (offerFilter && r["Track"] !== offerFilter) return;
       var st = norm(r["Stage"]);
       if (st !== "ELIGIBLE" && st !== "EXPIRED") return;
@@ -1026,7 +1035,8 @@ function renderCPIAdopt(data) {
       { flagField: "Stage Completion Flag(onboard)", dateField: "Stage Completion Date(onboard)", amtField: "Estimated Incentive Amount(Onboard)" },
       { flagField: "Stage Completion Flag(Use)",     dateField: "Stage Completion Date(Use)",     amtField: "Estimated Incentive Amount(Use)"     },
       { flagField: "Stage Completion Flag(Engage)",  dateField: "Stage Completion Date(Engage)",  amtField: "Estimated Incentive Amount(Engage)"  },
-      { flagField: "Stage Completion Flag(Adopt)",   dateField: "Stage Completion Date(Adopt)",   amtField: "Estimated Incentive Amount(Adopt)"   }
+      { flagField: "Stage Completion Flag(Adopt)",   dateField: "Stage Completion Date(Adopt)",   amtField: "Estimated Incentive Amount(Adopt)"   },
+      { flagField: "IQ/EA Earned Flag", dateField: "Earned Date (IQ/EA)", amtField: "Earned Amount (IQ/EA)" }
     ];
 
     // Use the same portfolio list as Charts 3 & 4
@@ -1133,14 +1143,15 @@ function renderCPIAdopt(data) {
       { flagField: "Stage Completion Flag(onboard)", dateField: "Stage Completion Date(onboard)", amtField: "Estimated Incentive Amount(Onboard)" },
       { flagField: "Stage Completion Flag(Use)",     dateField: "Stage Completion Date(Use)",     amtField: "Estimated Incentive Amount(Use)"     },
       { flagField: "Stage Completion Flag(Engage)",  dateField: "Stage Completion Date(Engage)",  amtField: "Estimated Incentive Amount(Engage)"  },
-      { flagField: "Stage Completion Flag(Adopt)",   dateField: "Stage Completion Date(Adopt)",   amtField: "Estimated Incentive Amount(Adopt)"   }
+      { flagField: "Stage Completion Flag(Adopt)",   dateField: "Stage Completion Date(Adopt)",   amtField: "Estimated Incentive Amount(Adopt)"   },
+      { flagField: "IQ/EA Earned Flag", dateField: "Earned Date (IQ/EA)", amtField: "Earned Amount (IQ/EA)" }
     ];
 
     var isOptins = (_cpiChart8Mode === "optins");
     var ucPfMap = {}; // { uc: { portfolio: value } }
 
     data.forEach(function (r) {
-      if (norm(r["Maximum Incentive Deal Flag"]) !== "YES") return;
+      if (!cpiMaxOk(r)) return;
       if (portfolioFilter && r["Deal CPI Portfolio"] !== portfolioFilter) return;
       if (offerFilter     && r["Track"] !== offerFilter) return;
       var uc = r["Sub-Track"] || "(No UC)";
@@ -1198,7 +1209,9 @@ function renderCPIAdopt(data) {
           : Math.abs(grandTotal) >= 1000 ? "$"+(grandTotal/1000).toFixed(1)+"K"
           : "$"+Math.round(grandTotal).toLocaleString());
       totalEl.textContent = "Total: " + totalFmt;
-      totalEl.style.fontSize = "1rem"; totalEl.style.fontWeight = "600"; totalEl.style.color = "#555";
+      totalEl.style.fontSize = "1rem";
+      totalEl.style.fontWeight = "600";
+      totalEl.style.color = "#555";
     }
 
     if (_cpiChart8) { _cpiChart8.destroy(); _cpiChart8 = null; }

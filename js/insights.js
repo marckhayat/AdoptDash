@@ -33,7 +33,7 @@ function renderTesting(data) {
       if (r["Track"]) offersByPortfolio[p].add(r["Track"]);
     }
   });
-  var PORTFOLIO_ORDER = ["Networking", "Security", "Cloud + AI Infrastructure", "Collaboration"];
+  var PORTFOLIO_ORDER = ["Cisco IQ", "Networking", "Security", "Cloud + AI Infrastructure", "Collaboration"];
   var portfolios = Array.from(portfolioSet).sort(function(a, b) {
     var ai = PORTFOLIO_ORDER.indexOf(a), bi = PORTFOLIO_ORDER.indexOf(b);
     if (ai === -1 && bi === -1) return a.localeCompare(b);
@@ -148,7 +148,7 @@ function renderTesting(data) {
   html += '</select></div>';
   html += '</div>';
 
-  var STAGE_ORDER = ["Purchase", "Onboard", "Implement", "Use", "Engage", "Adopt", "Completed"];
+  var STAGE_ORDER = ["Purchase", "Onboard", "Integrate", "Implement", "Use", "Engage", "Adopt", "Completed"];
   var stageMaxIdx = STAGE_ORDER.length - 1;
 
   function stageBadgeHtml(name) {
@@ -233,8 +233,67 @@ function renderTesting(data) {
 
   // Always returns data respecting current APP_GEO_FILTER and APP_EXCL_ACTIVE state
   function getEffectiveData() {
-    return (window.getActiveData) ? window.getActiveData() : data;
+    return (window.getActiveData) ? window.getActiveData({ insights: true }) : data;
   }
+
+  // Tag filter: limit every Insights view to the records carrying the selected tags (tags are set in Details)
+  (function () {
+    var navUl = document.getElementById("testing-view-tabs");
+    if (!navUl || !window.getInsightsTagInfo || !window.getActiveData) return;
+    var info = window.getInsightsTagInfo(window.getActiveData());
+    var active = info.selected.length > 0;
+
+    var li = document.createElement("li");
+    li.className = "nav-item dropdown ms-3";
+
+    if (info.names.length === 0) {
+      li.innerHTML = '<button type="button" class="btn btn-sm btn-outline-secondary" disabled ' +
+        'title="No tags yet: add tags to records in the Details tab"><i class="bi bi-tags me-1"></i>Tags</button>';
+      navUl.appendChild(li);
+      return;
+    }
+
+    var label = !active ? "Tags" : (info.selected.length === 1 ? "Tag: " + info.selected[0] : "Tags (" + info.selected.length + ")");
+    var checks = info.names.map(function (t, i) {
+      var tc = ANNOTATIONS.tagColor(t);
+      var chk = info.selected.indexOf(t) !== -1 ? " checked" : "";
+      return '<div class="form-check mb-1">' +
+        '<input class="form-check-input ins-tag-cb" type="checkbox" id="ins-tag-' + i + '" value="' + escHtml(t) + '"' + chk + '>' +
+        '<label class="form-check-label" for="ins-tag-' + i + '"><span class="annot-tag" style="background:' + tc.bg + ';color:' + tc.color + ';border:1px solid ' + tc.border + '">' + escHtml(t) + '</span></label>' +
+        '</div>';
+    }).join("");
+
+    li.innerHTML =
+      '<button type="button" class="btn btn-sm ' + (active ? "btn-primary" : "btn-outline-secondary") + ' dropdown-toggle" id="ins-tag-btn" ' +
+        'data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" ' +
+        'title="Show only records that carry the selected tags"><i class="bi bi-tags me-1"></i>' + escHtml(label) + '</button>' +
+      '<div class="dropdown-menu p-3" style="min-width:250px">' +
+        '<div class="small fw-semibold mb-2">Show only records tagged</div>' +
+        '<div style="max-height:220px;overflow-y:auto">' + checks + '</div>' +
+        '<div class="small mt-2 mb-2">Match ' +
+          '<div class="form-check form-check-inline ms-1 mb-0"><input class="form-check-input" type="radio" name="ins-tag-mode" id="ins-tag-mode-any" value="ANY"' + (info.mode === "ANY" ? " checked" : "") + '><label class="form-check-label" for="ins-tag-mode-any">Any</label></div>' +
+          '<div class="form-check form-check-inline mb-0"><input class="form-check-input" type="radio" name="ins-tag-mode" id="ins-tag-mode-all" value="ALL"' + (info.mode === "ALL" ? " checked" : "") + '><label class="form-check-label" for="ins-tag-mode-all">All</label></div>' +
+        '</div>' +
+        '<div class="d-flex justify-content-between gap-2">' +
+          '<button type="button" class="btn btn-sm btn-outline-secondary" id="ins-tag-clear">Clear</button>' +
+          '<button type="button" class="btn btn-sm btn-primary" id="ins-tag-apply">Apply</button>' +
+        '</div>' +
+      '</div>';
+    navUl.appendChild(li);
+
+    function applyTags(tags, mode) {
+      window.APP_INSIGHTS_TAGS = { tags: tags, mode: mode };
+      if (window.renderActiveTab) window.renderActiveTab("#tab-testing");
+    }
+    li.querySelector("#ins-tag-apply").addEventListener("click", function () {
+      var tags = Array.prototype.map.call(li.querySelectorAll(".ins-tag-cb:checked"), function (cb) { return cb.value; });
+      var modeEl = li.querySelector('input[name="ins-tag-mode"]:checked');
+      applyTags(tags, modeEl ? modeEl.value : "ANY");
+    });
+    li.querySelector("#ins-tag-clear").addEventListener("click", function () {
+      applyTags([], "ANY");
+    });
+  })();
 
   // ── Exclude toggle button (shared across all subtabs) ─────────────────────
   var insightNavTabs = document.getElementById("testing-view-tabs");
@@ -877,6 +936,7 @@ function renderTesting(data) {
   var UCH_STAGE_COLORS = {
     "Purchase":  "#e74c3c",
     "Onboard":   "#e07070",
+    "Integrate": "#f0b429",
     "Implement": "#e67e22",
     "Use":       "#f0b429",
     "Engage":    "#27ae60",

@@ -31,7 +31,56 @@ function sanitizeRow(row) {
   return out;
 }
 
+// ── Slash-date normalisation ─────────────────────────────────────────────────
+// new Date("19/12/2025") is invalid and new Date("05/03/2025") is read as May 3,
+// because JS parses slash dates month-first. Some exports (e.g. Excel in a
+// day-first locale) save every date as DD/MM/YYYY. This looks at all slash dates
+// in the file: when at least one has a first part above 12 and none has a second
+// part above 12, the file is day-first and those values are rewritten to
+// YYYY-MM-DD. Anything ambiguous or mixed is left untouched.
+function normalizeSlashDates(rows) {
+  if (!rows || rows.length === 0) return;
+  var SLASH = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/;
+  var cols = Object.keys(rows[0]).filter(function (k) {
+    return rows.some(function (r) {
+      var v = r[k];
+      return typeof v === "string" && v.length >= 8 && v.length <= 12 && v.indexOf("/") !== -1 && SLASH.test(v.trim());
+    });
+  });
+  if (cols.length === 0) return;
+
+  var dayFirst = 0, monthFirst = 0;
+  rows.forEach(function (r) {
+    cols.forEach(function (k) {
+      var v = r[k];
+      if (typeof v !== "string") return;
+      var m = SLASH.exec(v.trim());
+      if (!m) return;
+      if (parseInt(m[1], 10) > 12) dayFirst++;
+      if (parseInt(m[2], 10) > 12) monthFirst++;
+    });
+  });
+  if (dayFirst === 0 || monthFirst > 0) {
+    if (dayFirst > 0 && monthFirst > 0) console.warn("[AdoptDash] Slash dates mix DD/MM and MM/DD; left unchanged.");
+    return;
+  }
+
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  rows.forEach(function (r) {
+    cols.forEach(function (k) {
+      var v = r[k];
+      if (typeof v !== "string") return;
+      var m = SLASH.exec(v.trim());
+      if (!m) return;
+      var d = parseInt(m[1], 10), mo = parseInt(m[2], 10), y = parseInt(m[3], 10);
+      if (mo < 1 || mo > 12 || d < 1 || d > 31) return;
+      r[k] = y + "-" + pad(mo) + "-" + pad(d);
+    });
+  });
+}
 function transformData(rawRows) {
+
+  normalizeSlashDates(rawRows);
 
   // ── Helpers ──────────────────────────────────────────────────────────────
 
@@ -123,7 +172,7 @@ function transformData(rawRows) {
 
   var optedInKeys = new Set();
   rawRows.forEach(function (r) {
-    var key = String(r["CR Party ID"] || "") + String(r["Track"] || "");
+    var key = String(r["BE GEO ID"] || "") + String(r["CR Party ID"] || "") + String(r["Track"] || "");
     if (norm(r["Adopt Rebate Opt-In Status"]) === "OPTED IN") {
       optedInKeys.add(key);
     }
@@ -139,6 +188,34 @@ function transformData(rawRows) {
       return k.replace(/\s+/g, " ").trim().toLowerCase().indexOf("adoption accountability planning") !== -1;
     });
     if (aapMatches.length) aapColumnKey = aapMatches[0];
+  }
+
+  // One-time: find the "Max Estimated Incentives Amount" column (used by Cisco IQ / EA Activation use cases).
+  // Matched ignoring case and spacing; when the column is absent, Potential for these use cases stays 0.
+  var iqOnbFlagKey = null, iqAdpFlagKey = null, iqAdpDateKey = null, iqOnbDateKey = null;
+  var iqFlagKey = null, iqDateKey = null, eaFlagKey = null, eaDateKey = null;
+  var eaEntKey = null, eaConsKey = null, eaPctKey = null;
+  if (rawRows.length > 0) {
+    Object.keys(rawRows[0]).forEach(function(k) {
+      var n = k.replace(/\s+/g, " ").trim().toLowerCase();
+      if (n === "cisco iq stage completion flag (onboard)" || n === "cisco iq stage completion flag(onboard)") iqOnbFlagKey = k;
+      if (n === "cisco iq stage completion flag (adopt)" || n === "cisco iq stage completion flag(adopt)") iqAdpFlagKey = k;
+      if (n === "cisco iq stage completion date (adopt)" || n === "cisco iq stage completion date(adopt)") iqAdpDateKey = k;
+      if (n === "cisco iq stage completion date (onboard)" || n === "cisco iq stage completion date(onboard)") iqOnbDateKey = k;
+      if (n === "eaa incentive flag") eaFlagKey = k;
+      if (n === "ea portfolio consumed date") eaDateKey = k;
+      if (/^(ea )?portfolio (total )?entitlements?$/.test(n)) eaEntKey = k;
+      if (/^(ea )?portfolio (total )?consumption$/.test(n)) eaConsKey = k;
+      if (/^(ea )?portfolio (percentage|percent|%) consumption$|^(ea )?(percentage|percent|%) consumption$/.test(n)) eaPctKey = k;
+      if (n === "cisco iq stage completion flag (integrate)" || n === "cisco iq stage completion flag(integrate)") iqFlagKey = k;
+      if (n === "cisco iq stage completion date (integrate)" || n === "cisco iq stage completion date(integrate)") iqDateKey = k;
+    });
+  }
+  var maxEstColumnKey = null;
+  if (rawRows.length > 0) {
+    maxEstColumnKey = Object.keys(rawRows[0]).find(function(k) {
+      return /^max(imum)? estimated incentives? amount$/.test(k.replace(/\s+/g, " ").trim().toLowerCase());
+    }) || null;
   }
 
   // ── One-time: detect Disti mode and map column keys ─────────────────────
@@ -175,12 +252,14 @@ function transformData(rawRows) {
     if (norm(r["Deal CPI Portfolio"]) === "NO OFFER" || norm(r["Deal CPI Portfolio"]) === "") {
       var offerKey   = norm(r["Track"]);
       var ucKey      = norm(r["Sub-Track"] || r["Use Case"] || r["Use case"] || "");
-      var fixedPortfolio = OFFER_TO_PORTFOLIO[offerKey] || USE_CASE_TO_PORTFOLIO[ucKey] || r["Deal CPI Portfolio"];
+      var iqEaPf = (typeof getIqEaUseCaseLabel === "function") ? getIqEaUseCaseLabel(r) : null;
+      var iqEaPortfolio = iqEaPf === "Cisco IQ" ? "Cisco IQ" : iqEaPf === "EA Activation" ? "Licensing" : null;
+      var fixedPortfolio = iqEaPortfolio || OFFER_TO_PORTFOLIO[offerKey] || USE_CASE_TO_PORTFOLIO[ucKey] || r["Deal CPI Portfolio"];
       r["Deal CPI Portfolio"] = fixedPortfolio;
     }
 
-    // Step 3: CRPartyID-Offer composite key
-    r["CRPartyID-Offer"] = String(r["CR Party ID"] || "") + String(r["Track"] || "");
+    // Step 3: CRPartyID-Offer composite key (must match optedInKeys: BE GEO ID + CR Party ID + Track)
+    r["CRPartyID-Offer"] = String(r["BE GEO ID"] || "") + String(r["CR Party ID"] || "") + String(r["Track"] || "");
 
     // Strip trailing .0 from CX Customer BU ID (CSV numeric artifact)
     if (r["CX Customer BU ID"] !== undefined && r["CX Customer BU ID"] !== null) {
@@ -196,6 +275,18 @@ function transformData(rawRows) {
     else if (flag("Stage Completion Flag(onboard)"))    r["Current stage"] = "Implement";
     else if (flag("Stage Completion Flag (Purchase)"))  r["Current stage"] = "Onboard";
     else                                                 r["Current stage"] = "Purchase";
+    // Cisco IQ has its own stages: Onboard > Integrate > Adopt > Completed
+    if (typeof getIqEaUseCaseLabel === "function" && getIqEaUseCaseLabel(r) === "Cisco IQ") {
+      var iqYes = function (k) { return k && norm(r[k]) === "YES"; };
+      if      (iqYes(iqAdpFlagKey))  r["Current stage"] = "Completed";
+      else if (iqYes(iqFlagKey))     r["Current stage"] = "Adopt";
+      else if (iqYes(iqOnbFlagKey))  r["Current stage"] = "Integrate";
+      else                           r["Current stage"] = "Onboard";
+    }
+    // EA Activation goes straight from Purchase to Completed
+    if (typeof getIqEaUseCaseLabel === "function" && getIqEaUseCaseLabel(r) === "EA Activation") {
+      r["Current stage"] = (eaFlagKey && norm(r[eaFlagKey]) === "YES") ? "Completed" : "Purchase";
+    }
 
     // Step 5: Stage progress for each stage
     var purchaseProgress  = calcProgress(r["Task Details (Purchase)"]);
@@ -235,6 +326,19 @@ function transformData(rawRows) {
     else if (cs === "Adopt")     r["Current stage pending tasks"] = getPendingTasks(r["Task Details (Adopt)"]);
     else                         r["Current stage pending tasks"] = null;
 
+    // Cisco IQ: fixed criteria per stage replace the generic task list
+    if (typeof getIqEaUseCaseLabel === "function" && getIqEaUseCaseLabel(r) === "Cisco IQ") {
+      var IQ_PENDING_TASKS = {
+        "Onboard":   ["Cisco IQ account active and portal activation completed.",
+                      "At least one customer user is active and has logged in to Cisco IQ portal."],
+        "Integrate": ["Customer has one or more contracts loaded into Cisco IQ with at least one device.",
+                      "At least one data source connected with at least one mapped device."],
+        "Adopt":     ["Customer leverages at least 3 modules (Assets, Assessments and Support) on a regular basis.",
+                      "Each of Assets/Assessments/Support pages visited at least once in the last 30 days by a customer user."]
+      };
+      if (IQ_PENDING_TASKS[cs]) r["Current stage pending tasks"] = IQ_PENDING_TASKS[cs].join("\n");
+    }
+
     // Step 7: Days in stage
     var startDate = null;
     if      (cs === "Purchase")  startDate = toDate(r["Booking Date"]);
@@ -270,6 +374,22 @@ function transformData(rawRows) {
     // Step 10: Offer opted-in?
     r["Offer opted-in?"] = optedInKeys.has(r["CRPartyID-Offer"]);
 
+    // Cisco IQ / EA Activation use cases: see IQ_EA_USE_CASE_RULES in mapping.js
+    var iqEaLabel = (typeof getIqEaUseCaseLabel === "function") ? getIqEaUseCaseLabel(r) : null;
+    r["IQ/EA use case"] = iqEaLabel;
+    r["Portfolio Entitlements"]   = (iqEaLabel === "EA Activation" && eaEntKey)  ? r[eaEntKey]  : null;
+    r["Portfolio Consumption"]    = (iqEaLabel === "EA Activation" && eaConsKey) ? r[eaConsKey] : null;
+    r["Percentage Consumption"]   = (iqEaLabel === "EA Activation" && eaPctKey)  ? r[eaPctKey]  : null;
+
+    // Completion dates shown in Details: Integrate (IQ only); Adopt = IQ Adopt date, EA consumed date, or the standard Adopt date
+    // Maximum incentive used by CPI Adopt / Leaderboard: Max Estimated Incentives Amount for Cisco IQ / EA Activation use cases
+    r["Max Incentive Amount (shown)"] = iqEaLabel ? (maxEstColumnKey ? safeNum(r[maxEstColumnKey]) : 0) : safeNum(r["Revised Maximum Incentive Amount"]);
+    r["Onboard Completion (shown)"] = iqEaLabel === "Cisco IQ" ? (iqOnbDateKey ? r[iqOnbDateKey] : null) : r["Stage Completion Date(onboard)"];
+    r["Integrate Completion (IQ)"] = (iqEaLabel === "Cisco IQ" && iqDateKey) ? r[iqDateKey] : null;
+    r["Adopt Completion (shown)"]  = iqEaLabel === "Cisco IQ"      ? (iqAdpDateKey ? r[iqAdpDateKey] : null)
+                                   : iqEaLabel === "EA Activation" ? (eaDateKey ? r[eaDateKey] : null)
+                                   : r["Stage Completion Date(Adopt)"];
+
     // Step 11: Missed Incentives
     var bookDate  = r["Booking Date"];
     var lciStart  = r["Adopt Rebate Start Date"];
@@ -295,15 +415,36 @@ function transformData(rawRows) {
     var missedB = optStatus === "OPTED IN" ? partB : 0;
 
     r["Missed Incentives"] = missedA + missedB;
+    if (iqEaLabel) {
+      // Cisco IQ / EA Activation: one completion flag/date and one amount (Max Estimated Incentives Amount)
+      var bFlagKey = iqEaLabel === "Cisco IQ" ? iqFlagKey : eaFlagKey;
+      var bDateKey = iqEaLabel === "Cisco IQ" ? iqDateKey : eaDateKey;
+      var bAmt     = maxEstColumnKey ? safeNum(r[maxEstColumnKey]) : 0;
+      var bDate    = bDateKey ? r[bDateKey] : null;
+      var bDone    = bFlagKey && bDateKey && norm(r[bFlagKey]) === "YES";
+      var bMissed  = 0;
+      if (bDone && optStatus !== "OPTED IN" && dateGTE(bDate, bookDate)) bMissed = bAmt;
+      if (bDone && optStatus === "OPTED IN" && dateLT(bDate, lciStart) && dateGTE(bDate, bookDate)) bMissed = bAmt;
+      r["Missed Incentives"] = bMissed;
+    }
 
     // Step 12: Potential Incentives
     var stageNorm = norm(r["Stage"]);
     var potential = 0;
     if (stageNorm === "ELIGIBLE") {
-      if (!flag("Stage Completion Flag(onboard)"))    potential += onbAmt;
-      if (!flag("Stage Completion Flag(Use)"))        potential += useAmt;
-      if (!flag("Stage Completion Flag(Engage)"))     potential += engAmt;
-      if (!flag("Stage Completion Flag(Adopt)"))      potential += adpAmt;
+      if (iqEaLabel) {
+        // Cisco IQ / EA Activation: one amount per deal instead of four stage amounts
+        potential = maxEstColumnKey ? safeNum(r[maxEstColumnKey]) : 0;
+        // Already completed: the amount moves to Earned, so it is no longer potential
+        var iqEaDone = (iqEaLabel === "Cisco IQ"      && iqFlagKey && norm(r[iqFlagKey]) === "YES") ||
+                       (iqEaLabel === "EA Activation" && eaFlagKey && norm(r[eaFlagKey]) === "YES");
+        if (iqEaDone) potential = 0;
+      } else {
+        if (!flag("Stage Completion Flag(onboard)"))    potential += onbAmt;
+        if (!flag("Stage Completion Flag(Use)"))        potential += useAmt;
+        if (!flag("Stage Completion Flag(Engage)"))     potential += engAmt;
+        if (!flag("Stage Completion Flag(Adopt)"))      potential += adpAmt;
+      }
     }
     r["Potential Incentives"] = potential;
 
@@ -315,6 +456,24 @@ function transformData(rawRows) {
       if (flag("Stage Completion Flag(Use)")        && dateGTE(r["Stage Completion Date(Use)"],        lciStart) && dateLTE(r["Stage Completion Date(Use)"],        expiry)) earned += useAmt;
       if (flag("Stage Completion Flag(Engage)")     && dateGTE(r["Stage Completion Date(Engage)"],     lciStart) && dateLTE(r["Stage Completion Date(Engage)"],     expiry)) earned += engAmt;
       if (flag("Stage Completion Flag(Adopt)")      && dateGTE(r["Stage Completion Date(Adopt)"],      lciStart) && dateLTE(r["Stage Completion Date(Adopt)"],      expiry)) earned += adpAmt;
+    }
+    if (iqEaLabel) {
+      earned = 0;
+      if (iqEaLabel === "Cisco IQ" && optStatus === "OPTED IN" && stageNorm !== "NOT ELIGIBLE" && maxEstColumnKey && iqFlagKey && iqDateKey &&
+          norm(r[iqFlagKey]) === "YES" && dateGTE(r[iqDateKey], lciStart) && dateLTE(r[iqDateKey], expiry)) {
+        earned = safeNum(r[maxEstColumnKey]);
+      }
+      if (iqEaLabel === "EA Activation" && optStatus === "OPTED IN" && stageNorm !== "NOT ELIGIBLE" && maxEstColumnKey && eaFlagKey && eaDateKey &&
+          norm(r[eaFlagKey]) === "YES" && dateGTE(r[eaDateKey], lciStart) && dateLTE(r[eaDateKey], expiry)) {
+        earned = safeNum(r[maxEstColumnKey]);
+      }
+    }
+    // Cisco IQ / EA Activation: earned date = Cisco IQ Integrate completion date / EA Portfolio Consumed date
+    r["Earned Date (IQ/EA)"] = null; r["Earned Amount (IQ/EA)"] = 0; r["IQ/EA Earned Flag"] = "No";
+    if (iqEaLabel && earned > 0) {
+      r["Earned Date (IQ/EA)"] = (iqEaLabel === "Cisco IQ") ? r[iqDateKey] : r[eaDateKey];
+      r["Earned Amount (IQ/EA)"] = earned;
+      r["IQ/EA Earned Flag"] = "Yes";
     }
     r["Estimated Earned Incentives"] = earned;
 
@@ -343,7 +502,8 @@ function transformData(rawRows) {
     var adoptDone  = norm(r["Stage Completion Flag(Adopt)"]) === "YES";
     r["UC progressed and missed w/o opt-in"] =
       (firstStage && isExpired && notOptedIn && missedNZ) ||
-      (adoptDone && !isExpired && notOptedIn && missedNZ);
+      (adoptDone && !isExpired && notOptedIn && missedNZ) ||
+      (!!iqEaLabel && notOptedIn && missedNZ);
 
     // Step 18: EA Flag standardization
     var ea = r["EA Flag"];
@@ -362,7 +522,7 @@ function transformData(rawRows) {
 
     if (maxFlag && isRecent) {
       if (cs === "Purchase" || cs === "Onboard") r["Offer Risk Level"] = "High";
-      else if (cs === "Implement" || cs === "Use") r["Offer Risk Level"] = "Medium";
+      else if (cs === "Implement" || cs === "Integrate" || cs === "Use") r["Offer Risk Level"] = "Medium";
       else if (cs === "Engage" || cs === "Adopt" || cs === "Completed") r["Offer Risk Level"] = "Low";
       else r["Offer Risk Level"] = null;
     } else {

@@ -69,7 +69,7 @@ function renderDetails(data) {
   var filteredData = [];
   var sortField = "CR Party Name";
   var sortDir   = "asc";
-  var currentStageOrder = ["Purchase","Onboard","Implement","Use","Engage","Adopt","Completed"];
+  var currentStageOrder = ["Purchase","Onboard","Integrate","Implement","Use","Engage","Adopt","Completed"];
   var showCompletionDates = false;
   var showDealDetails = false;
   var showStageIncentives = false;
@@ -374,7 +374,7 @@ function renderDetails(data) {
     return Array.from(s).sort();
   }
 
-  var portfolioOrder = ["Networking", "Security", "Cloud", "Cloud + AI Infrastructure", "Collaboration"];
+  var portfolioOrder = ["Cisco IQ", "Networking", "Security", "Cloud", "Cloud + AI Infrastructure", "Collaboration"];
   var stages     = uniqueVals("Stage");
   var optIns     = uniqueVals("Adopt Rebate Opt-In Status");
   var portfolios = uniqueVals("Deal CPI Portfolio").sort(function (a, b) {
@@ -400,7 +400,7 @@ function renderDetails(data) {
     rs:  getDateBounds("Adopt Rebate Start Date"),
     exp: getDateBounds("Deal Incentive Expiry Date"),
     ea:  (function() {
-      var EARN_COLS = ["Stage Completion Date(onboard)", "Stage Completion Date(Use)", "Stage Completion Date(Engage)", "Stage Completion Date(Adopt)"];
+      var EARN_COLS = ["Stage Completion Date(onboard)", "Stage Completion Date(Use)", "Stage Completion Date(Engage)", "Stage Completion Date(Adopt)", "Earned Date (IQ/EA)"];
       var mn = null, mx = null;
       data.forEach(function(r) {
         var optInDate = toDate(r["Adopt Rebate Start Date"]);
@@ -913,6 +913,20 @@ function renderDetails(data) {
     }
   }
 
+  // Re-renders after a column-group expand/collapse without losing the user's place:
+  // restores the table's own scroll position and the page scroll position.
+  function rerenderKeepScroll() {
+    var wrap = document.querySelector("#det-table-area .table-wrapper");
+    var top = wrap ? wrap.scrollTop : 0;
+    var left = wrap ? wrap.scrollLeft : 0;
+    var pageX = window.pageXOffset;
+    var pageY = window.pageYOffset;
+    applyFiltersAndRender();
+    var newWrap = document.querySelector("#det-table-area .table-wrapper");
+    if (newWrap) { newWrap.scrollTop = top; newWrap.scrollLeft = left; }
+    window.scrollTo(pageX, pageY);
+  }
+
   function applyFiltersAndRender() {
     // Persist current filter state so it survives tab switching
     if (window.APP_FILTER_STATE) {
@@ -1077,7 +1091,7 @@ function renderDetails(data) {
         if (rsToDate   && d2 > rsToDate)   return false;
       }
       if (eaActive) {
-        var EARN_COLS2 = ["Stage Completion Date(onboard)", "Stage Completion Date(Use)", "Stage Completion Date(Engage)", "Stage Completion Date(Adopt)"];
+        var EARN_COLS2 = ["Stage Completion Date(onboard)", "Stage Completion Date(Use)", "Stage Completion Date(Engage)", "Stage Completion Date(Adopt)", "Earned Date (IQ/EA)"];
         var _optInDate = toDate(r["Adopt Rebate Start Date"]);
         var hasEarnDate = EARN_COLS2.some(function(c) {
           var d4 = toDate(r[c]);
@@ -1123,7 +1137,7 @@ function renderDetails(data) {
   }
 
   function updateDateSliderBounds() {
-    var EARN_COLS3 = ["Stage Completion Date(onboard)", "Stage Completion Date(Use)", "Stage Completion Date(Engage)", "Stage Completion Date(Adopt)"];
+    var EARN_COLS3 = ["Stage Completion Date(onboard)", "Stage Completion Date(Use)", "Stage Completion Date(Engage)", "Stage Completion Date(Adopt)", "Earned Date (IQ/EA)"];
     var sliderDefs = [
       { prefix: "det-bk",  get: function(r) { return [toDate(r["Booking Date"])]; } },
       { prefix: "det-rs",  get: function(r) { return [toDate(r["Adopt Rebate Start Date"])]; } },
@@ -1303,11 +1317,12 @@ function renderDetails(data) {
       { label: "Use Case",                   field: "Sub-Track",                    style: "min-width:160px" },
       { label: "Current Stage",              field: "Current stage",                isCurrentStage: true },
       ...(showCompletionDates ? [
-        { label: "Onboard<br>Completion",    field: "Stage Completion Date(onboard)",     isDate: true, isEarnDate: true },
+        { label: "Onboard<br>Completion",    field: "Onboard Completion (shown)",           isDate: true, isEarnDate: true },
+        { label: "Integrate<br>Completion<br><span style=\"font-weight:400;font-size:0.7rem\">(IQ only)</span>", field: "Integrate Completion (IQ)", isDate: true, isEarnDate: true },
         { label: "Implement<br>Completion",  field: "Stage Completion Date (Implement)",  isDate: true, isEarnDate: true },
         { label: "Use<br>Completion",        field: "Stage Completion Date(Use)",         isDate: true, isEarnDate: true },
         { label: "Engage<br>Completion",     field: "Stage Completion Date(Engage)",      isDate: true, isEarnDate: true },
-        { label: "Adopt<br>Completion",      field: "Stage Completion Date(Adopt)",       isDate: true, isEarnDate: true },
+        { label: "Adopt<br>Completion",      field: "Adopt Completion (shown)",             isDate: true, isEarnDate: true },
         { label: "Stages Completed<br>Before Opt-in", field: "_missedStages", isEarnDate: true },
       ] : []),
       { label: "Days in<br>Stage",              field: "Days in stage",                isDaysInStage: true },
@@ -1359,14 +1374,14 @@ function renderDetails(data) {
     var thead = "<thead><tr>" + cols.map(function (c) {
       var styleAttr = c.style ? 'style="' + c.style + (sortableCols[c.field] ? ";cursor:pointer;user-select:none" : "") + '"' : '';
       if (c.isRemainingIncentive) {
-        return '<th class="text-end" style="font-size:0.8rem;border-bottom:4px solid #7ec8e3">' + c.label + '</th>';
+        return '<th class="text-end" style="font-size:0.8rem;box-shadow:inset 0 -8px 0 #7ec8e3">' + c.label + '</th>';
       }
       if (c.isDaysSinceOptInCol) {
         var dsoIcon = sortField === "_daysSinceOptIn" ? (sortDir === "asc" ? " ▲" : " ▼") : " ⇅";
-        return '<th style="cursor:pointer;user-select:none;border-bottom:4px solid #7ec8e3" data-sortfield="_daysSinceOptIn">' + c.label + '<span style="font-size:0.7rem;opacity:0.7">' + dsoIcon + '</span></th>';
+        return '<th style="cursor:pointer;user-select:none;box-shadow:inset 0 -8px 0 #7ec8e3" data-sortfield="_daysSinceOptIn">' + c.label + '<span style="font-size:0.7rem;opacity:0.7">' + dsoIcon + '</span></th>';
       }
       if (c.isOverallProgress) {
-        return '<th style="font-size:0.8rem;border-bottom:4px solid #7ec8e3">' + c.label + '</th>';
+        return '<th style="font-size:0.8rem;box-shadow:inset 0 -8px 0 #7ec8e3">' + c.label + '</th>';
       }
       if (c.isStageProgress) {
         return '<th>' + c.label + '</th>';
@@ -1374,7 +1389,7 @@ function renderDetails(data) {
       if (c.isPendingTasks) {
         var ptToggleIcon  = showOverallProgress ? "bi-dash-circle" : "bi-plus-circle";
         var ptToggleTitle = showOverallProgress ? "Hide overall progress" : "Show overall progress";
-        var ptStyle = 'style="min-width:200px' + (showOverallProgress ? ';border-bottom:4px solid #7ec8e3' : '') + '"';
+        var ptStyle = 'style="min-width:200px' + (showOverallProgress ? ';box-shadow:inset 0 -8px 0 #7ec8e3' : '') + '"';
         return '<th ' + ptStyle + '>' +
           c.label +
           ' <i class="bi ' + ptToggleIcon + '" id="det-overallprogress-toggle" title="' + ptToggleTitle + '" style="font-size:0.8rem;opacity:0.7;cursor:pointer;vertical-align:middle" onclick="event.stopPropagation()"></i></th>';
@@ -1383,18 +1398,18 @@ function renderDetails(data) {
         var disSortIcon = sortField === c.field ? (sortDir === "asc" ? " ▲" : " ▼") : " ⇅";
         var disToggleIcon  = showDaysSinceOptIn ? "bi-dash-circle" : "bi-plus-circle";
         var disToggleTitle = showDaysSinceOptIn ? "Hide days since opt-in" : "Show days since opt-in";
-        return '<th style="cursor:pointer;user-select:none' + (showDaysSinceOptIn ? ';border-bottom:4px solid #7ec8e3' : '') + '" data-sortfield="' + c.field + '">' +
+        return '<th style="cursor:pointer;user-select:none' + (showDaysSinceOptIn ? ';box-shadow:inset 0 -8px 0 #7ec8e3' : '') + '" data-sortfield="' + c.field + '">' +
           c.label + '<span style="font-size:0.7rem;opacity:0.7">' + disSortIcon + '</span>' +
           ' <i class="bi ' + disToggleIcon + '" id="det-daysoptIn-toggle" title="' + disToggleTitle + '" style="font-size:0.8rem;opacity:0.7;cursor:pointer;vertical-align:middle" onclick="event.stopPropagation()"></i></th>';
       }
       if (c.isEarnDate) {
-        return '<th style="font-size:0.8rem;border-bottom:4px solid #7ec8e3">' + c.label + '</th>';
+        return '<th style="font-size:0.8rem;box-shadow:inset 0 -8px 0 #7ec8e3">' + c.label + '</th>';
       }
       if (c.isDealDetailCol) {
-        var ddStyleAttr = c.style ? 'style="' + c.style + ';border-bottom:4px solid #7ec8e3"' : 'style="border-bottom:4px solid #7ec8e3"';
+        var ddStyleAttr = c.style ? 'style="' + c.style + ';box-shadow:inset 0 -8px 0 #7ec8e3"' : 'style="box-shadow:inset 0 -8px 0 #7ec8e3"';
         if (sortableCols[c.field]) {
           var ddIcon = sortField === c.field ? (sortDir === "asc" ? " ▲" : " ▼") : " ⇅";
-          return '<th style="cursor:pointer;user-select:none;border-bottom:4px solid #7ec8e3" data-sortfield="' + c.field + '">' + c.label + '<span style="font-size:0.7rem;opacity:0.7">' + ddIcon + '</span></th>';
+          return '<th style="cursor:pointer;user-select:none;box-shadow:inset 0 -8px 0 #7ec8e3" data-sortfield="' + c.field + '">' + c.label + '<span style="font-size:0.7rem;opacity:0.7">' + ddIcon + '</span></th>';
         }
         return '<th ' + ddStyleAttr + '>' + c.label + '</th>';
       }
@@ -1402,7 +1417,7 @@ function renderDetails(data) {
         var sortIcon = sortField === c.field ? (sortDir === "asc" ? " ▲" : " ▼") : " ⇅";
         var toggleIcon = showCompletionDates ? "bi-dash-circle" : "bi-plus-circle";
         var toggleTitle = showCompletionDates ? "Hide completion dates" : "Show completion dates";
-        return '<th style="cursor:pointer;user-select:none' + (showCompletionDates ? ';border-bottom:4px solid #7ec8e3' : '') + '" data-sortfield="' + c.field + '">' +
+        return '<th style="cursor:pointer;user-select:none' + (showCompletionDates ? ';box-shadow:inset 0 -8px 0 #7ec8e3' : '') + '" data-sortfield="' + c.field + '">' +
           c.label + '<span style="font-size:0.7rem;opacity:0.7">' + sortIcon + '</span>' +
           ' <i class="bi ' + toggleIcon + '" id="det-completion-toggle" title="' + toggleTitle + '" style="font-size:0.8rem;opacity:0.7;cursor:pointer;vertical-align:middle" onclick="event.stopPropagation()"></i></th>';
       }
@@ -1410,7 +1425,7 @@ function renderDetails(data) {
         var bdSortIcon    = sortField === c.field ? (sortDir === "asc" ? " ▲" : " ▼") : " ⇅";
         var bdToggleIcon  = showDealDetails ? "bi-dash-circle" : "bi-plus-circle";
         var bdToggleTitle = showDealDetails ? "Hide Deal ID, Booking PO Number, Net Booking & Subscription ID" : "Show Deal ID, Booking PO Number, Net Booking & Subscription ID";
-        return '<th style="cursor:pointer;user-select:none' + (showDealDetails ? ';border-bottom:4px solid #7ec8e3' : '') + '" data-sortfield="' + c.field + '">' +
+        return '<th style="cursor:pointer;user-select:none' + (showDealDetails ? ';box-shadow:inset 0 -8px 0 #7ec8e3' : '') + '" data-sortfield="' + c.field + '">' +
           c.label + '<span style="font-size:0.7rem;opacity:0.7">' + bdSortIcon + '</span>' +
           ' <i class="bi ' + bdToggleIcon + '" id="det-dealdetails-toggle" title="' + bdToggleTitle + '" style="font-size:0.8rem;opacity:0.7;cursor:pointer;vertical-align:middle" onclick="event.stopPropagation()"></i></th>';
       }
@@ -1418,7 +1433,7 @@ function renderDetails(data) {
         var piSortIcon    = sortField === c.field ? (sortDir === "asc" ? " ▲" : " ▼") : " ⇅";
         var piToggleIcon  = showStageIncentives ? "bi-dash-circle" : "bi-plus-circle";
         var piToggleTitle = showStageIncentives ? "Hide stage incentive breakdown" : "Show stage incentive breakdown";
-        return '<th style="cursor:pointer;user-select:none' + (showStageIncentives ? ';border-bottom:4px solid #7ec8e3' : '') + '" data-sortfield="' + c.field + '">' +
+        return '<th style="cursor:pointer;user-select:none' + (showStageIncentives ? ';box-shadow:inset 0 -8px 0 #7ec8e3' : '') + '" data-sortfield="' + c.field + '">' +
           c.label + '<span style="font-size:0.7rem;opacity:0.7">' + piSortIcon + '</span>' +
           ' <i class="bi ' + piToggleIcon + '" id="det-stageincentives-toggle" title="' + piToggleTitle + '" style="font-size:0.8rem;opacity:0.7;cursor:pointer;vertical-align:middle" onclick="event.stopPropagation()"></i></th>';
       }
@@ -1430,7 +1445,7 @@ function renderDetails(data) {
       return '<th' + (styleAttr ? ' ' + styleAttr : '') + '>' + c.label + '</th>';
     }).join("") + "</tr></thead>";
 
-    var stageRisk= { Purchase:"risk-high", Onboard:"risk-high", Implement:"risk-medium", Use:"risk-medium", Engage:"risk-low", Adopt:"risk-low", Completed:"risk-low" };
+    var stageRisk= { Purchase:"risk-high", Onboard:"risk-high", Integrate:"risk-medium", Implement:"risk-medium", Use:"risk-medium", Engage:"risk-low", Adopt:"risk-low", Completed:"risk-low" };
 
     var tbody = "<tbody>";
     if (pageRows.length === 0) {
@@ -1485,6 +1500,9 @@ function renderDetails(data) {
           } else if (c.isWsId) {
             var wsid = val ? String(val) : "";
             cell = wsid ? '<a href="https://app.workspan.com/wsid/' + escHtml(wsid) + '" target="_blank" rel="noopener">' + escHtml(wsid) + '</a>' : '';
+          } else if (c.field === "Subscription ID") {
+            var subIdVal = val ? String(val).trim() : "";
+            cell = subIdVal ? '<a href="https://ccrc.cisco.com/subscriptions/detail/' + encodeURIComponent(subIdVal) + '" target="_blank" rel="noopener">' + escHtml(subIdVal) + '</a>' : '';
           } else if (c.isStatus) {
             var icons = [];
             if (norm(r["Adopt Rebate Opt-In Status"]) === "OPTED IN")
@@ -1616,6 +1634,16 @@ function renderDetails(data) {
             } else {
               cell = "";
             }
+            if (r["IQ/EA use case"] === "EA Activation") {
+              [["Portfolio Entitlements", "Portfolio Entitlements"], ["Portfolio Consumption", "Portfolio Consumption"], ["Percentage Consumption", "Consumption"]].forEach(function (ea) {
+                var eaVal = r[ea[0]];
+                if (eaVal !== null && eaVal !== undefined && String(eaVal).trim() !== "") {
+                  var eaTxt = String(eaVal).trim();
+                  if (ea[0] === "Percentage Consumption" && eaTxt.indexOf("%") === -1) eaTxt += "%";
+                  cell += '<div style="white-space:nowrap">' + escHtml(ea[1]) + ': ' + escHtml(eaTxt) + '</div>';
+                }
+              });
+            }
             var ptSpVal = r["Current Stage Progress"];
             var ptSpParts = ptSpVal ? String(ptSpVal).split("/") : [];
             var ptX = parseInt(ptSpParts[0]), ptY = parseInt(ptSpParts[1]);
@@ -1644,7 +1672,7 @@ function renderDetails(data) {
     if (dealToggleEl) {
       dealToggleEl.addEventListener("click", function () {
         showDealDetails = !showDealDetails;
-        applyFiltersAndRender();
+        rerenderKeepScroll();
       });
     }
 
@@ -1653,7 +1681,7 @@ function renderDetails(data) {
     if (stageIncentivesToggleEl) {
       stageIncentivesToggleEl.addEventListener("click", function () {
         showStageIncentives = !showStageIncentives;
-        applyFiltersAndRender();
+        rerenderKeepScroll();
       });
     }
 
@@ -1662,7 +1690,7 @@ function renderDetails(data) {
     if (overallProgressToggleEl) {
       overallProgressToggleEl.addEventListener("click", function () {
         showOverallProgress = !showOverallProgress;
-        applyFiltersAndRender();
+        rerenderKeepScroll();
       });
     }
 
@@ -1671,7 +1699,7 @@ function renderDetails(data) {
     if (daysOptInToggleEl) {
       daysOptInToggleEl.addEventListener("click", function () {
         showDaysSinceOptIn = !showDaysSinceOptIn;
-        applyFiltersAndRender();
+        rerenderKeepScroll();
       });
     }
 
@@ -1680,7 +1708,7 @@ function renderDetails(data) {
     if (toggleEl) {
       toggleEl.addEventListener("click", function () {
         showCompletionDates = !showCompletionDates;
-        applyFiltersAndRender();
+        rerenderKeepScroll();
       });
     }
 
@@ -1935,12 +1963,12 @@ function renderDetails(data) {
           }
         });
 
-        // Summary block (rows 0-2)
+        // Summary block (rows 0-3)
         sheetData.push(["Customers", s.customers,   "", "Total Missed",           "$" + Math.round(s.missed).toLocaleString()]);
         sheetData.push(["Use Cases", s.useCases,     "", "Total Potential",        "$" + Math.round(s.potential).toLocaleString()]);
         sheetData.push(["",          "",              "", "Total Estimated Earned", "$" + Math.round(s.earned).toLocaleString()]);
 
-        // Active filters — label in row 3, values in row 4, blank in row 5
+        // Active filters — label in row 4, values in row 5, blank in row 6
         sheetData.push(["Active Filters"]);
         sheetData.push([activeFilters.length > 0 ? activeFilters.join("  |  ") : "None"]);
         sheetData.push([]);
@@ -1959,11 +1987,12 @@ function renderDetails(data) {
           { label:"Offer",                   field:"Track" },
           { label:"Use Case",                field:"Sub-Track" },
           { label:"Current Stage",           field:"Current stage" },
-          { label:"Onboard Completion",        field:"Stage Completion Date(onboard)",   isDate:true },
+          { label:"Onboard Completion",        field:"Onboard Completion (shown)",         isDate:true },
+          { label:"Integrate Completion (IQ only)", field:"Integrate Completion (IQ)",   isDate:true },
           { label:"Implement Completion",      field:"Stage Completion Date (Implement)", isDate:true },
           { label:"Use Completion",            field:"Stage Completion Date(Use)",       isDate:true },
           { label:"Engage Completion",         field:"Stage Completion Date(Engage)",    isDate:true },
-          { label:"Adopt Completion",          field:"Stage Completion Date(Adopt)",     isDate:true },
+          { label:"Adopt Completion",          field:"Adopt Completion (shown)",           isDate:true },
           { label:"Stages Completed Before Opt-in", field:"_missedStages" },
           { label:"Days in Stage",           field:"Days in stage" },
           { label:"Days Since Opt-in",       field:"_daysSinceOptIn", isDaysSinceOptInExport: true },
@@ -2086,9 +2115,9 @@ function renderDetails(data) {
           var addr = XLS.utils.encode_cell({ r: rc[0], c: rc[1] });
           if (ws[addr]) ws[addr].s = summaryValStyle;
         });
-        var filterLabelAddr = XLS.utils.encode_cell({ r: 3, c: 0 });
+        var filterLabelAddr = XLS.utils.encode_cell({ r: 4, c: 0 });
         if (ws[filterLabelAddr]) ws[filterLabelAddr].s = summaryLabelStyle;
-        var filterAddr = XLS.utils.encode_cell({ r: 4, c: 0 });
+        var filterAddr = XLS.utils.encode_cell({ r: 5, c: 0 });
         if (ws[filterAddr]) ws[filterAddr].s = { font: { italic: true, sz: 9, color: { rgb: "666666" } } };
 
         // Header row style

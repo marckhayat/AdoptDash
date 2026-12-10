@@ -27,10 +27,11 @@ function renderLifecycle(data) {
     return "$" + Math.round(v).toLocaleString();
   }
 
-  var STAGE_ORDER = ["Purchase","Onboard","Implement","Use","Engage","Adopt","Completed"];
+  var STAGE_ORDER = ["Purchase","Onboard","Integrate","Implement","Use","Engage","Adopt","Completed"];
   var STAGE_COLORS = {
     Purchase:  "#D13438",
     Onboard:   "#D13438",
+    Integrate: "#FF8C00",
     Implement: "#FF8C00",
     Use:       "#FF8C00",
     Engage:    "#107C10",
@@ -38,7 +39,7 @@ function renderLifecycle(data) {
     Completed: "#107C10"
   };
 
-  var PORTFOLIO_ORDER = ["Networking", "Security", "Cloud + AI Infrastructure", "Collaboration"];
+  var PORTFOLIO_ORDER = ["Cisco IQ", "Networking", "Security", "Cloud + AI Infrastructure", "Collaboration"];
   var pSet = new Set(), oSet = new Set();
   data.forEach(function (r) {
     if (r["Deal CPI Portfolio"]) pSet.add(r["Deal CPI Portfolio"]);

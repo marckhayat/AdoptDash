@@ -278,17 +278,17 @@ function renderOverview(data) {
 
     var colTooltips = {
       E: "Number of customers with use-cases eligible for opting-in. Excludes use-cases that are fully completed or expired, or with a use-case already opted-in within that offer.",
-      F: "The amount of potential incentives associated with these use-cases. Highest incentive per use-case per customer is used in the calculations.",
+      F: "The amount of potential incentives associated with these use-cases. Highest incentive per use-case per customer is used in the calculations. Excludes exceptions and accelerators.",
       G: "Number of customers who have use-cases with Onboard or Onboard/Use stage completed (1 or 2 out of 4 earning stages), and not opted-in. These are easier targets because their deployments have already started.",
-      H: "The amount of remaining incentives associated with these use-cases. No incentives paid for previously completed stages. Highest incentive per use-case per customer is used in the calculations.",
+      H: "The amount of remaining incentives associated with these use-cases. No incentives paid for previously completed stages. Highest incentive per use-case per customer is used in the calculations. Excludes exceptions and accelerators.",
       I: "Number of customers who have use-cases with Onboard/Use/Engage completed (3 out of 4 earning stages), and not opted-in. Incentives for the last stage (Adopt) can still be pursued.",
       J: "The amount of missed incentives for these use-cases. Includes incentives for Onboard/Use/Engage when completed after booking date. Highest incentive per use-case per customer is used.",
-      K: "The amount of remaining incentives for these use-cases, related to the Adopt stage only. Highest incentive per use-case per customer is used.",
+      K: "The amount of remaining incentives for these use-cases, related to the Adopt stage only. Highest incentive per use-case per customer is used. Excludes exceptions and accelerators.",
       L: "Number of customers where use-cases progressed (completed or partially/expired) with no opt-in made for that offer. Only counts customers with non-zero missed incentives. No available incentives to pursue.",
       M: "The amount of missed incentives for these use-cases. Includes incentives for all stages completed after booking date. Highest incentive per use-case per customer is used.",
       N: "Number of active use-cases where the partner has opted-in. Excludes expired and not-eligible use-cases.",
-      O: "Amount of remaining incentives for opted-in use-cases, i.e. for all earning stages not yet completed.",
-      Q: "The amount of incentives earned through opted-in use-cases. Only stages where completion date is after opt-in date are counted. Note: payment goes through further checks by the CPI team."
+      O: "Amount of remaining incentives for opted-in use-cases, i.e. for all earning stages not yet completed. Excludes exceptions and accelerators.",
+      Q: "The amount of incentives earned through opted-in use-cases. Only stages where completion date is after opt-in date are counted. This excludes exceptions and accelerators. Note: payment goes through further checks by the CPI team."
     };
 
     function infoIcon(c) {
@@ -332,7 +332,9 @@ function renderOverview(data) {
     // thead is built later, after totals row is computed
 
     // Helper: render a data cell with group shading
-    function td(c, v) {
+    var NA_COLS = { G:1, H:1, I:1, J:1, K:1 };
+    function td(c, v, isIqEa) {
+      if (isIqEa && NA_COLS[c]) return '<td class="text-end ' + colGroup[c] + '-cell text-muted">N/A</td>';
       return '<td class="text-end ' + colGroup[c] + '-cell">' + (isCurrency[c] ? fmtCurrency(v) : fmtCount(v)) + '</td>';
     }
 
@@ -356,7 +358,7 @@ function renderOverview(data) {
     };
 
     var tbody = "<tbody>";
-    var portfolioOrder = ["Networking", "Security", "Cloud", "Cloud + AI Infrastructure", "Collaboration"];
+    var portfolioOrder = ["Cisco IQ", "Networking", "Security", "Cloud", "Cloud + AI Infrastructure", "Collaboration"];
     var domainKeys = Object.keys(groups).sort(function (a, b) {
       var ai = portfolioOrder.indexOf(a), bi = portfolioOrder.indexOf(b);
       if (ai === -1 && bi === -1) return a.localeCompare(b);
@@ -368,7 +370,7 @@ function renderOverview(data) {
     domainKeys.forEach(function (portfolio) {
       var pKey = "p" + pIdx;
       tbody += '<tr class="ovw-portfolio-row" data-portfolio="' + pKey + '">' +
-        '<td colspan="13"><span class="ovw-chevron">&#9660;</span>' + escHtml(portfolio) + '</td></tr>';
+        '<td colspan="' + (cols.length + 1) + '"><span class="ovw-chevron">&#9660;</span>' + escHtml(portfolio) + '</td></tr>';
 
       var offerKeys = Object.keys(groups[portfolio]).sort();
       var oIdx = 0;
@@ -389,7 +391,8 @@ function renderOverview(data) {
           var movedMark  = MOVED_UCS[uc.toUpperCase()]  ? '<span title="Effective August 24, 2026, moved from Catalyst Center to Meraki"> **</span>' : '';
           tbody += '<tr class="ovw-uc-row" data-portfolio="' + pKey + '" data-offer="' + oKey + '"><td style="padding-left:2rem">' +
             escHtml(uc) + sunsetMark + movedMark + '&nbsp;' + typeTags([UC_TYPE_MAP[uc.toUpperCase()] || ""]) + '</td>';
-          cols.forEach(function (c) { tbody += td(c, ucCalc[c]); });
+          var ucIsIqEa = !!getIqEaUseCaseLabel({ "Track": offer, "Sub-Track": uc });
+          cols.forEach(function (c) { tbody += td(c, ucCalc[c], ucIsIqEa); });
           tbody += "</tr>";
         });
         oIdx++;
@@ -499,7 +502,7 @@ function renderOverview(data) {
           "Not opted-in · Eligible","Not opted-in · Eligible","Not opted-in · Eligible · Onboard+Use","Not opted-in · Eligible · Onboard+Use",
           "Not opted-in · Eligible · Engage","Not opted-in · Eligible · Engage","Not opted-in · Eligible · Engage",
           "Not opted-in · Adopt/Expired","Not opted-in · Adopt/Expired",
-          "Opted-in","Opted-in","Opted-in"
+          "Opted-in","Opted-in","Opted-in","Opted-in"
         ];
         var colHeaders = [
           "Total UC (customer count)","Total Potential Incentives",
@@ -511,7 +514,7 @@ function renderOverview(data) {
 
         // Build grouped data
         var groups = {};
-        var portfolioOrder = ["Networking","Security","Cloud","Cloud + AI Infrastructure","Collaboration"];
+        var portfolioOrder = ["Cisco IQ","Networking","Security","Cloud","Cloud + AI Infrastructure","Collaboration"];
         fd.forEach(function (r) {
           var portfolio = r["Deal CPI Portfolio"] || "(No Portfolio)";
           var offer  = r["Track"]              || "(No Offer)";
@@ -579,6 +582,7 @@ function renderOverview(data) {
               var ucAllRows = [];
               Object.keys(groups[portfolio][offer][uc]).forEach(function(tp){ groups[portfolio][offer][uc][tp].forEach(function(r){ ucAllRows.push(r); }); });
               var vals = calcRow(ucAllRows);
+              if (getIqEaUseCaseLabel({ "Track": offer, "Sub-Track": uc })) { for (var bi = 2; bi <= 6; bi++) vals[bi] = "N/A"; }
               sheetData.push(["    " + uc].concat(vals));
               rowMeta.push("uc");
             });
