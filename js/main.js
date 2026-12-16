@@ -20,7 +20,7 @@ var APP_EXCL_ACTIVE = false;   // when true, excluded deals are removed from ove
 // Insights tag filter: only records carrying these tags (ANY or ALL) are charted in Insights
 var APP_INSIGHTS_TAGS = { tags: [], mode: "ANY" };
 var APP_GEO_FILTER = "";       // BE GEO ID filter — applies to all tabs
-var APP_VERSION = "v7.0";
+var APP_VERSION = "v7.1";
 // Use the browser's preferred language for date formatting (respects user's browser locale setting)
 var APP_LOCALE = navigator.language || undefined;
 // Date format preference (gear menu): "" = browser default, "dmy", "mdy" or "iso"
