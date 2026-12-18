@@ -970,7 +970,15 @@ function renderCPIAdopt(data) {
 
       // Collect all valid stage completion dates for this deal
       var completionDates = [];
-      STAGE_DATE_FIELDS.forEach(function (f) {
+      var iqEaLabel = (typeof getIqEaUseCaseLabel === "function") ? getIqEaUseCaseLabel(r) : null;
+      var dateFields = STAGE_DATE_FIELDS;
+      if (iqEaLabel === "Cisco IQ") {
+        dateFields = ["Stage Completion Date (Purchase)", "Onboard Completion (shown)", "Integrate Completion (IQ)", "Adopt Completion (shown)"];
+      } else if (iqEaLabel === "EA Activation") {
+        dateFields = ["Stage Completion Date (Purchase)", "Adopt Completion (shown)"];
+      }
+      dateFields.forEach(function (f) {
+        if (r[f] === null || r[f] === undefined || r[f] === "") return;
         var d = new Date(r[f]);
         if (!isNaN(d.getTime())) completionDates.push(d);
       });

@@ -415,7 +415,7 @@ function renderDetails(data) {
       return { min: mn, max: mx };
     })(),
     pg:  (function() {
-      var PG_COLS = ["Stage Completion Date(onboard)", "Stage Completion Date (Implement)", "Stage Completion Date(Use)", "Stage Completion Date(Engage)", "Stage Completion Date(Adopt)"];
+      var PG_COLS = ["Stage Completion Date(onboard)", "Stage Completion Date (Implement)", "Stage Completion Date(Use)", "Stage Completion Date(Engage)", "Stage Completion Date(Adopt)", "Onboard Completion (shown)", "Integrate Completion (IQ)", "Adopt Completion (shown)"];
       var mn = null, mx = null;
       data.forEach(function(r) {
         PG_COLS.forEach(function(c) {
@@ -495,7 +495,7 @@ function renderDetails(data) {
   html += '<div class="filter-group"><label class="group-label">Booking Date</label>'          + makeDateSlider("det-bk",  dateBounds.bk)  + '</div>';
   html += '<div class="filter-group"><label class="group-label">Opt-in Date</label>'            + makeDateSlider("det-rs",  dateBounds.rs)  + '</div>';
   html += '<div class="filter-group"><label class="group-label">Incentive Expiry Date</label>'  + makeDateSlider("det-exp", dateBounds.exp) + '</div>';
-  html += '<div class="filter-group"><label class="group-label">Progression Date' + tip("Any stage completion date (Onboard, Implement, Use, Engage, Adopt) within this range.") + '</label>' + makeDateSlider("det-pg", dateBounds.pg) + '</div>';
+  html += '<div class="filter-group"><label class="group-label">Progression Date' + tip("Any stage completion date (Onboard, Implement, Use, Engage, Adopt; Cisco IQ: Onboard, Integrate, Adopt; EA Activation: Consumed date) within this range.") + '</label>' + makeDateSlider("det-pg", dateBounds.pg) + '</div>';
   html += '<div class="filter-group"><label class="group-label">Earn Date' + tip("Moving this slider will automatically check the Earned filter.") + '</label>'              + makeDateSlider("det-ea",  dateBounds.ea)  + '</div>';
 
   if (countryList.length > 0) {
@@ -1111,12 +1111,15 @@ function renderDetails(data) {
         }
       }
       if (pgFromDate || pgToDate) {
-        var PG_COLS = ["Stage Completion Date(onboard)", "Stage Completion Date (Implement)", "Stage Completion Date(Use)", "Stage Completion Date(Engage)", "Stage Completion Date(Adopt)"];
+        var PG_COLS = ["Stage Completion Date(onboard)", "Stage Completion Date (Implement)", "Stage Completion Date(Use)", "Stage Completion Date(Engage)", "Stage Completion Date(Adopt)", "Onboard Completion (shown)", "Integrate Completion (IQ)", "Adopt Completion (shown)"];
+        var pgFromDay = pgFromDate ? Math.round(pgFromDate.getTime() / 86400000) : null;
+        var pgToDay   = pgToDate   ? Math.round(pgToDate.getTime()   / 86400000) : null;
         var hasMatch = PG_COLS.some(function(c) {
           var d = toDate(r[c]);
           if (!d) return false;
-          if (pgFromDate && d < pgFromDate) return false;
-          if (pgToDate   && d > pgToDate)   return false;
+          var dDay = Math.round(d.getTime() / 86400000);
+          if (pgFromDay !== null && dDay < pgFromDay) return false;
+          if (pgToDay   !== null && dDay > pgToDay)   return false;
           return true;
         });
         if (!hasMatch) return false;
@@ -1147,7 +1150,7 @@ function renderDetails(data) {
       }},
       { prefix: "det-exp", get: function(r) { return [toDate(r["Deal Incentive Expiry Date"])]; } },
       { prefix: "det-pg",  get: function(r) {
-        var PG_COLS = ["Stage Completion Date(onboard)", "Stage Completion Date (Implement)", "Stage Completion Date(Use)", "Stage Completion Date(Engage)", "Stage Completion Date(Adopt)"];
+        var PG_COLS = ["Stage Completion Date(onboard)", "Stage Completion Date (Implement)", "Stage Completion Date(Use)", "Stage Completion Date(Engage)", "Stage Completion Date(Adopt)", "Onboard Completion (shown)", "Integrate Completion (IQ)", "Adopt Completion (shown)"];
         return PG_COLS.map(function(c) { return toDate(r[c]); });
       }}
     ];
